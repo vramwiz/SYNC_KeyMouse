@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Mesh;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // StandFan と同じ座標・外向き法線を使う、機器のポリゴン組み立てと部品変換。
 
 interface
@@ -10,6 +12,7 @@ type
   TMaterial = (mtCase, mtCaseDark, mtDeck, mtKey, mtKeyAccent, mtLegend, mtUnderlight,
     mtScreenFrame, mtScreen, mtPadEdge, mtPad, mtMouse, mtMouseButton, mtMouseAccent, mtWheel,
     mtWheelTread, mtIndicator);
+  TKeyboardSurface = (ksFace, ksFrame, ksText);
   TCorner = record
     P, N: TVec3;
     Gain: Single;
@@ -17,6 +20,7 @@ type
   TTriangle = record
     V: array[0..2] of TCorner;
     Material: TMaterial;
+    Surface: TKeyboardSurface;
   end;
   TMesh = TArray<TTriangle>;
   TMeshBuilder = record
@@ -25,11 +29,13 @@ type
     FCount: Integer;
   public
     Material: TMaterial;
+    Surface: TKeyboardSurface;
     procedure Triangle(const A, B, C: TCorner);
     procedure Quad(const A, B, C, D: TCorner);
     procedure Face(const A, B, C, D: TVec3);
     // XY に平行な面と側面を持ち、天面の縁を面取りした角丸の直方体。
-    procedure RoundBox(X,Y,W,H,Top,Bottom,Radius,Bevel: Single; ArcSteps: Integer = 2);
+    procedure RoundBox(X,Y,W,H,Top,Bottom,Radius,Bevel: Single; ArcSteps: Integer = 2;
+      EdgeSurface: TKeyboardSurface = ksFace);
     // 材質付きの面を呼び出し元へ譲渡する。
     function Finish: TMesh;
   end;
@@ -63,6 +69,7 @@ begin
   if Dot(N,N) < 1E-10 then Exit;
   if FCount = Length(FMesh) then SetLength(FMesh,Max(128,FCount*2));
   FMesh[FCount].Material := Material;
+  FMesh[FCount].Surface := Surface;
   FMesh[FCount].V[0] := A;
   if Dot(N,Add(A.N,Add(B.N,C.N))) > 0 then
   begin
@@ -91,7 +98,8 @@ begin
   Quad(Corner(A,N),Corner(B,N),Corner(C,N),Corner(D,N));
 end;
 
-procedure TMeshBuilder.RoundBox(X,Y,W,H,Top,Bottom,Radius,Bevel: Single; ArcSteps: Integer);
+procedure TMeshBuilder.RoundBox(X,Y,W,H,Top,Bottom,Radius,Bevel: Single; ArcSteps: Integer;
+  EdgeSurface: TKeyboardSurface);
 const
   XSigns: array[0..3] of Integer = (1,-1,-1,1);
   YSigns: array[0..3] of Integer = (1,1,-1,-1);
@@ -102,10 +110,12 @@ var
   Center, N, Outer, Inner: TVec3;
   S,C: Double;
   Q,J,I,K,Segments: Integer;
+  MainSurface: TKeyboardSurface;
 begin
   Radius := Min(Radius,Min(W,H)/2-0.02);
   Bevel := Min(Bevel,Min(Radius-0.01,(Bottom-Top)*0.65));
   Segments := 4*(ArcSteps+1);
+  MainSurface := Surface;
   for Q := 0 to 3 do
   begin
     Center := Vec(X+XSigns[Q]*(W/2-Radius),Y+YSigns[Q]*(H/2-Radius),Top);
@@ -126,7 +136,9 @@ begin
   begin
     K := (I+1) mod Segments;
     Triangle(Corner(Vec(X,Y,Top),Up),A[I],A[K]);
+    Surface := EdgeSurface;
     Quad(A[I],B[I],B[K],A[K]);
+    Surface := MainSurface;
     Outer := Vec(B[I].P.X,B[I].P.Y,Bottom);
     Inner := Vec(B[K].P.X,B[K].P.Y,Bottom);
     Face(B[I].P,B[K].P,Inner,Outer);

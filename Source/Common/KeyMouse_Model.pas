@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Model;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // 卓上機器の共有メッシュ。キートップ、画面、マウスの各ボタンは独立して動く。
 
 interface
@@ -27,7 +29,9 @@ const
   MouseClickZ = -28.0;
   MouseClickTravel = 0.9;
 
+// 初期化用。各機器の共有メッシュを生成し、呼び出し元へ譲渡する。
 function BuildDevices: TDeviceModels;
+// 開閉角度（度）から、ヒンジを支点とする画面の変換を返す。
 function LidTransform(Angle: Double): TTransform;
 
 implementation
@@ -67,7 +71,9 @@ begin
   for I := 0 to 5 do
   begin
     J := (I+1) mod 6;
+    B.Surface := ksFrame;
     B.Face(Top[I],Top[J],Shoulder[J],Shoulder[I]);
+    B.Surface := ksFace;
     B.Face(Shoulder[I],Shoulder[J],Outline[J],Outline[I]);
   end;
 end;
@@ -112,7 +118,7 @@ begin
     B.Material := mtCaseDark;
     B.RoundBox(0,-47,447,148,-8.8,0,10,2.2,4);
     B.Material := mtCase;
-    B.RoundBox(0,-48,450,151,Deck+0.4,-5,10,2.6,4);
+    B.RoundBox(0,-48,450,151,Deck+0.4,-5,10,2.6,4,ksFrame);
     B.Material := mtDeck;
     B.RoundBox(0,-50,435,130,Deck,-10,5,0.65,4);
     B.Material := mtIndicator;
@@ -127,7 +133,7 @@ begin
     B.Material := mtCaseDark;
     B.RoundBox(0,-20.5,318,220,-7.6,0,8,1.8,4);
     B.Material := mtCase;
-    B.RoundBox(0,-20.5,320,223,-11.2,-4,8,1.3,4);
+    B.RoundBox(0,-20.5,320,223,-11.2,-4,8,1.3,4,ksFrame);
     B.Material := mtDeck;
     B.RoundBox(0,-64,296,117,Deck,-10.9,3.9,0.35,3);
     B.Material := mtScreenFrame;
@@ -160,8 +166,10 @@ begin
     if K.EnterShape then
       EnterCap(B,W,H,Z,Deck+0.3,Bevel)
     else
-      B.RoundBox(0,0,W,H,Z,Deck+0.3,1.3+Bevel,Bevel,1);
+      B.RoundBox(0,0,W,H,Z,Deck+0.3,1.3+Bevel,Bevel,1,ksFrame);
+    B.Surface := ksText;
     AddLegend(B,K.Legend,0,0,Z-0.06,W-2*Bevel-2,H-2*Bevel-1.5);
+    B.Surface := ksFace;
     if (K.Code = Ord('F')) or (K.Code = Ord('J')) then
     begin
       B.Material := mtKeyAccent;

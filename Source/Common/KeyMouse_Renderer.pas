@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Renderer;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // 共有メッシュをオブジェクトの頂点へ変換し、StandFan と同じ DrawPoly で描画する。
 // 標準描画のアングル、位置、拡大率、透明度は AviUtl2 が適用する。
 
@@ -22,18 +24,23 @@ type
     FDepth: TArray<TDepth>;
     FUsed: Integer;
     FColor: TMaterials;
+    FOpacity: array[TKeyboardSurface] of Single;
+    FHasTranslucent: Boolean;
     procedure Grow(Count: Integer);
-    procedure AddMesh(const Mesh: TMesh; const T: TTransform);
-    procedure AddHand(const Hand: THandFrame; const Palette: THandPalette; Style: THandDrawStyle);
+    procedure AddMesh(const Mesh: TMesh; const T: TTransform; Keyboard: Boolean = False);
+    procedure AddHand(const Hand: THandFrame; const Palette: THandPalette; Style: THandDrawStyle;
+      ArmLength: Single);
     procedure Assemble(const Settings: TKeyMouseSettings; const Frame: TOperationFrame);
-    procedure Sort(const Axis: TVec3);
+    procedure Sort(const Axis: TVec3; OpaqueFirst: Boolean);
   public
     // Video はコールバック中だけ借用する。送出バッファはこのインスタンスが所有する。
     procedure Draw(Video: PFILTER_PROC_VIDEO; const Settings: TKeyMouseSettings;
       const Frame: TOperationFrame; CameraAPI: Boolean);
   end;
 
+// DLL が共有する機器・手の資源を初期化する。
 procedure PrepareRenderer;
+// エフェクトの描画停止後に DLL の共有資源を解放する。
 procedure ReleaseRenderer;
 
 implementation
@@ -75,7 +82,7 @@ begin
   DepthComparer := nil;
 end;
 
-function DrawVertex(const P,N,C: TVec3): TVertexColorNorm; inline;
+function DrawVertex(const P,N,C: TVec3; Alpha: Single = 1): TVertexColorNorm; inline;
 begin
   Result.X := P.X;
   Result.Y := P.Y;
@@ -83,10 +90,10 @@ begin
   Result.NX := N.X;
   Result.NY := N.Y;
   Result.NZ := N.Z;
-  Result.R := C.X;
-  Result.G := C.Y;
-  Result.B := C.Z;
-  Result.A := 1;
+  Result.R := C.X*Alpha;
+  Result.G := C.Y*Alpha;
+  Result.B := C.Z*Alpha;
+  Result.A := Alpha;
 end;
 
 procedure TKeyMouseRenderer.Grow(Count: Integer);
@@ -95,43 +102,89 @@ begin
     SetLength(FVertices,Max(FUsed+Count,Length(FVertices)*2));
 end;
 
-procedure TKeyMouseRenderer.AddMesh(const Mesh: TMesh; const T: TTransform);
+procedure TKeyMouseRenderer.AddMesh(const Mesh: TMesh; const T: TTransform; Keyboard: Boolean);
 var
-  I,J: Integer;
-  A: ^TCorner;
+  I: Integer;
   Face: ^TTriangle;
-  P,N,Color: TVec3;
-  Light: Single;
-begin
-  Grow(Length(Mesh)*3);
-  for I := 0 to High(Mesh) do
+  Alpha: Single;
+  ShowReverse: Boolean;
+
+  procedure SubmitFace(Reverse: Boolean);
+  var
+    J, Index: Integer;
+    A: ^TCorner;
+    P,N,Color: TVec3;
+    Light: Single;
   begin
-    Face := @Mesh[I];
     for J := 0 to 2 do
     begin
-      A := @Face^.V[HostWinding[J]];
-      P := T.Point(A^.P);
-      N := T.Vector(A^.N);
+      Index := HostWinding[J];
+      if Reverse and (Face^.Surface = ksFrame) then Index := J;
+      A := @Face^.V[Index];
+      P := A^.P;
+      N := A^.N;
+      if Reverse then
+      begin
+        if Face^.Surface = ksText then P.X := -P.X;
+        N := Scale(N,-1);
+      end;
+      P := T.Point(P);
+      N := T.Vector(N);
       case Face^.Material of
         mtLegend, mtIndicator: Color := FColor[Face^.Material];
         mtUnderlight: Color := MixVec(FColor[mtDeck],FColor[mtUnderlight],A^.Gain*0.92);
       else
         Light := 0.56+0.44*Max(0,Dot(N,KeyLight));
         Color := Scale(FColor[Face^.Material],Light);
+        if ShowReverse and (Face^.Surface = ksFrame) then
+          Color := MixVec(Color,Vec(0.59,0.65,0.72),0.85*(1-FOpacity[ksFace]));
       end;
-      FVertices[FUsed+J] := DrawVertex(P,N,Color);
+      FVertices[FUsed+J] := DrawVertex(P,N,Color,Alpha);
     end;
     Inc(FUsed,3);
   end;
+
+begin
+  ShowReverse := Keyboard and (FOpacity[ksFace] < 1);
+  if ShowReverse then Grow(Length(Mesh)*6)
+  else Grow(Length(Mesh)*3);
+  for I := 0 to High(Mesh) do
+  begin
+    Face := @Mesh[I];
+    Alpha := 1;
+    if Keyboard then Alpha := FOpacity[Face^.Surface];
+    if Alpha <= 0 then Continue;
+    if Alpha < 1 then FHasTranslucent := True;
+    SubmitFace(False);
+    // キー面の裏で輪郭を残し、文字は反対側でも読める向きにする。
+    if ShowReverse and (Face^.Surface in [ksFrame,ksText]) then SubmitFace(True);
+  end;
+end;
+
+procedure ScaleForearm(var P,N: TVec3; WristY, ArmLength: Single);
+const
+  Transition = 6.0;
+var
+  Distance, Delta, Slope: Single;
+begin
+  Distance := P.Y-WristY;
+  if (ArmLength = 1) or (Distance <= 0) then Exit;
+  Delta := ArmLength-1;
+  // 手首の位置と接線を保ち、前腕の軸方向にだけ伸縮する。
+  if Distance < Transition then P.Y := P.Y+Delta*Sqr(Distance)/(2*Transition)
+  else P.Y := P.Y+Delta*(Distance-Transition/2);
+  Slope := 1+Delta*Min(Distance/Transition,1.0);
+  N.Y := N.Y/Slope;
+  N := Normalize(N);
 end;
 
 procedure TKeyMouseRenderer.AddHand(const Hand: THandFrame; const Palette: THandPalette;
-  Style: THandDrawStyle);
+  Style: THandDrawStyle; ArmLength: Single);
 var
   I,J,CornerIndex: Integer;
   Skin: THandVertex;
   P, Color, Local: TVec3;
-  Weight: Single;
+  Weight, OriginalY: Single;
 begin
   SetLength(FHandVertices,Length(Hand.Base.Vertices));
   for I := 0 to High(Hand.Base.Vertices) do
@@ -143,11 +196,13 @@ begin
       Skin.Normal := Normalize(MixVec(Skin.Normal,Hand.Target.Vertices[I].Normal,Hand.Blend));
     end;
     Local := Scale(Skin.Position,HandScale);
+    OriginalY := Local.Y;
+    ScaleForearm(Local,Skin.Normal,Hand.Wrist.Y,ArmLength);
     P := Hand.Transform.Point(Local);
-    if Hand.PlantForearm and (Local.Y > Hand.Wrist.Y-14) then
+    if Hand.PlantForearm and (OriginalY > Hand.Wrist.Y-14) then
     begin
       // 手首の帯域だけをなじませ、前腕はホームと同じ向きに保つ。
-      Weight := Ease((Local.Y-Hand.Wrist.Y+14)/20);
+      Weight := Ease((OriginalY-Hand.Wrist.Y+14)/20);
       P := MixVec(P,Hand.Forearm.Point(Local),Weight);
       Skin.Normal := Normalize(MixVec(Hand.Transform.Vector(Skin.Normal),
         Hand.Forearm.Vector(Skin.Normal),Weight));
@@ -182,6 +237,10 @@ var
   BodyColor: TVec3;
 begin
   FUsed := 0;
+  FHasTranslucent := False;
+  FOpacity[ksFace] := Settings.FaceOpacity;
+  FOpacity[ksFrame] := Settings.FrameOpacity;
+  FOpacity[ksText] := Settings.TextOpacity;
   BodyColor := RGB(Settings.Colors[csKeyboard]);
   FColor[mtCase] := BodyColor;
   FColor[mtCaseDark] := Scale(BodyColor,0.62);
@@ -210,14 +269,14 @@ begin
   HandFrames := Hands.Motion(Settings.Keyboard,Model^.Keys,ActiveKey,Frame,MouseX,
     Settings.ScreenAngle,KeyTravel);
   T := Translate(KeyX,0,0);
-  AddMesh(Model^.CaseMesh,T);
-  if Settings.Lighting in [klSurround,klBoth] then AddMesh(Model^.Surround,T);
+  AddMesh(Model^.CaseMesh,T,True);
+  if Settings.Lighting in [klSurround,klBoth] then AddMesh(Model^.Surround,T,True);
   for I := 0 to High(Model^.Keys) do
   begin
     K := @Model^.Keys[I];
     Z := 0;
     if I = ActiveKey then Z := KeyTravel;
-    AddMesh(Model^.Keycaps[I],Translate(KeyX+K^.X,K^.Y,Z));
+    AddMesh(Model^.Keycaps[I],Translate(KeyX+K^.X,K^.Y,Z),True);
   end;
   if Settings.Keyboard = kkLaptop then
     AddMesh(Model^.Lid,LidTransform(Settings.ScreenAngle));
@@ -232,31 +291,41 @@ begin
   end;
 
   Palette := Hands.Palette(Settings.Colors[csSkin]);
-  AddHand(HandFrames[False],Palette,Settings.HandStyle);
-  AddHand(HandFrames[True],Palette,Settings.HandStyle);
+  AddHand(HandFrames[False],Palette,Settings.HandStyle,Settings.ArmLength);
+  AddHand(HandFrames[True],Palette,Settings.HandStyle,Settings.ArmLength);
 end;
 
-procedure TKeyMouseRenderer.Sort(const Axis: TVec3);
+procedure TKeyMouseRenderer.Sort(const Axis: TVec3; OpaqueFirst: Boolean);
 var
-  I,J,Count: Integer;
+  I,J,Count, Written, ToSort: Integer;
   A,B,C: ^TVertexColorNorm;
 begin
   Count := FUsed div 3;
   SetLength(FDepth,Count);
   SetLength(FOutput,FUsed);
+  Written := 0;
+  ToSort := 0;
   for I := 0 to Count-1 do
   begin
     J := 3*I;
     A := @FVertices[J];
+    if OpaqueFirst and (A^.A >= 1) then
+    begin
+      Move(A^,FOutput[Written],3*SizeOf(TVertexColorNorm));
+      Inc(Written,3);
+      Continue;
+    end;
     B := @FVertices[J+1];
     C := @FVertices[J+2];
-    FDepth[I].Index := J;
-    FDepth[I].Depth := (A^.X+B^.X+C^.X)*Axis.X+(A^.Y+B^.Y+C^.Y)*Axis.Y+
+    FDepth[ToSort].Index := J;
+    FDepth[ToSort].Depth := (A^.X+B^.X+C^.X)*Axis.X+(A^.Y+B^.Y+C^.Y)*Axis.Y+
       (A^.Z+B^.Z+C^.Z)*Axis.Z;
+    Inc(ToSort);
   end;
-  TArray.Sort<TDepth>(FDepth,DepthComparer);
-  for I := 0 to High(FDepth) do
-    Move(FVertices[FDepth[I].Index],FOutput[3*I],3*SizeOf(TVertexColorNorm));
+  // カメラ描画では先に不透明な手などを深度に書く。半透明面は奥から重ねる。
+  TArray.Sort<TDepth>(FDepth,DepthComparer,0,ToSort);
+  for I := 0 to ToSort-1 do
+    Move(FVertices[FDepth[I].Index],FOutput[Written+3*I],3*SizeOf(TVertexColorNorm));
 end;
 
 function DepthAxis(const Param: TOBJECT_IMAGE_PARAM): TVec3;
@@ -274,7 +343,7 @@ var
   Output: TOBJECT_IMAGE_PARAM;
   HasOutput, CameraDepth: Boolean;
   Axis: TVec3;
-  Width, Offset, Count: Integer;
+  Width, Height, Offset, Count: Integer;
   Data: TArray<TVertexColorNorm>;
 begin
   if not Assigned(Video^.DrawPoly) or not Assigned(Video^.SetImageData) then Exit;
@@ -282,8 +351,8 @@ begin
   if Assigned(Video^.SetDefaultAnchor) then
   begin
     Width := Ceil(2*Max(327,MouseCenterX(Settings.Keyboard,Settings.MouseGap)+PadWidth/2));
-    if Settings.Keyboard = kkLaptop then Video^.SetDefaultAnchor(Width,670)
-    else Video^.SetDefaultAnchor(Width,345);
+    if Settings.Keyboard = kkLaptop then Height := 670 else Height := 345;
+    Video^.SetDefaultAnchor(Width,Height+Ceil(68*Max(0,Settings.ArmLength-1)));
   end;
   Output := Default(TOBJECT_IMAGE_PARAM);
   HasOutput := Assigned(Video^.GetOutputImageParam) and
@@ -294,12 +363,12 @@ begin
     CameraDepth := Video^.GetCameraMode() <> 0;
   CameraDepth := CameraDepth and (not HasOutput or (Output.Alpha >= 1));
   Assemble(Settings,Frame);
-  if CameraDepth then Data := FVertices
+  if CameraDepth and not FHasTranslucent then Data := FVertices
   else
   begin
     Axis := Vec(0,0,1);
     if HasOutput then Axis := DepthAxis(Output);
-    Sort(Axis);
+    Sort(Axis,CameraDepth);
     Data := FOutput;
   end;
   try

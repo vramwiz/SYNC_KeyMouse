@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Settings;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // AviUtl2 の各コールバックが当該時刻の値を取り込むための設定スナップショット。
 
 interface
@@ -17,15 +19,17 @@ type
     Lighting: TKeyLighting;
     HandStyle: THandDrawStyle;
     Manual: string;
-    Speed, MouseGap, ScreenAngle: Double;
+    Speeds: TOperationSpeeds;
+    MouseGap, ScreenAngle, ArmLength: Double;
+    FaceOpacity, FrameOpacity, TextOpacity: Single; // 0～1。
     Colors: TKeyMouseColors; // $RRGGBB
   end;
 
 const
   DefaultColors: TKeyMouseColors = ($373D46,$414852,$252A31,$303D48,DefaultHandColor,$54D8FF);
-  DefaultSpeed = 100;
   DefaultVolume = 45;
   DefaultMouseGap = 18;
+  DefaultArmLengthFactor = 1.0;
   DefaultScreenAngle = 108;
 
 implementation

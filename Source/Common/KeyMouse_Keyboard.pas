@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Keyboard;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // キー配置と入力指示で共用する論理キー番号。座標は本体中央を基準とする。
 
 interface
@@ -37,8 +39,11 @@ const
   PadWidth = 194;
   MouseY = -19;
 
+// 機種ごとのキー配置を本体中央からの座標で返す。
 function BuildKeys(Kind: TKeyboardKind): TArray<TKey>;
+// 論理キー番号から配列内の位置を返す。対象がなければ -1。
 function FindKey(const Keys: TArray<TKey>; Code: Integer): Integer;
+// 本体とマウスパッドの余白から、マウスのホーム位置の X を求める。
 function MouseCenterX(Kind: TKeyboardKind; Gap: Single): Single; inline;
 
 implementation

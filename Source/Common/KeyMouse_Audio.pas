@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Audio;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // 打鍵とクリックを減衰振動と短いノイズで合成する。
 // 元のサンプル位置だけで計算し、バッファ分割やシークで音が変わらない。
 
@@ -7,8 +9,9 @@ interface
 
 uses KeyMouse_Timeline;
 
+// 指示列と先頭サンプル番号から、指定個数のモノラル float PCM を Buffer へ書く。
 procedure Synthesize(Playback: TPlayback; StartSample: Int64; Count, SampleRate: Integer;
-  Speed, Volume: Double; var Buffer: TArray<Single>);
+  Volume: Double; var Buffer: TArray<Single>);
 
 implementation
 
@@ -54,7 +57,7 @@ begin
 end;
 
 procedure Synthesize(Playback: TPlayback; StartSample: Int64; Count, SampleRate: Integer;
-  Speed, Volume: Double; var Buffer: TArray<Single>);
+  Volume: Double; var Buffer: TArray<Single>);
 var
   Action: TAction;
   Cursor, Limit, Start, T, Gain: Double;
@@ -65,17 +68,17 @@ begin
   SetLength(Buffer,Count);
   if Count = 0 then Exit;
   FillChar(Buffer[0],Count*SizeOf(Single),0);
-  if (Volume <= 0) or (Speed <= 0) or (SampleRate <= 0) then Exit;
+  if (Volume <= 0) or (SampleRate <= 0) then Exit;
   LastSample := StartSample+Count-1;
-  Cursor := Max(0,StartSample/SampleRate-MaxTail-1/SampleRate)*Speed;
-  Limit := (LastSample+0.5)/SampleRate*Speed;
+  Cursor := Max(0,StartSample/SampleRate-MaxTail-1/SampleRate);
+  Limit := (LastSample+0.5)/SampleRate;
   Gain := 0.78*Volume;
   N := Ceil(MaxTail*SampleRate);
   while (Cursor <= Limit) and Playback.AtTime(Cursor,Action,Start) do
   begin
     if Action.Strike >= 0 then
     begin
-      StrikeAt := Round((Start+Action.Duration*Action.Strike)*SampleRate/Speed);
+      StrikeAt := Round((Start+Action.Strike)*SampleRate);
       First := Max(StartSample,StrikeAt);
       Last := Min(LastSample,StrikeAt+N-1);
       Seed := Cardinal((StrikeAt xor (Int64(Action.Code) shl 21)) and $FFFFFFFF);

@@ -1,5 +1,7 @@
 ﻿unit KeyMouse_Hands;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // 手首を支点として指先をキーに合わせ、実際に接触した深さを返す。
 // キーごとの到達姿勢は初期化時に求め、描画中は時刻から補間する。
 
@@ -45,11 +47,13 @@ type
       var Controls: TControls; FixedBasis: Boolean = False; ExtendFinger: Boolean = False): TVec3;
     function FitKey(Kind: TKeyboardKind; const Key: TKey): TStroke;
   public
+    // 2機種分のキー到達姿勢と共有メッシュを組み立てる。配列はこのレコードが所有する。
     procedure Prepare(const Desktop, Laptop: TArray<TKey>);
     // 返すメッシュの手首はホーム位置を基準にする。KeyTravel はキー天面の沈む量。
     function Motion(Kind: TKeyboardKind; const Keys: TArray<TKey>; ActiveKey: Integer;
       const Frame: TOperationFrame; MouseX: Single; LidAngle: Double;
       out KeyTravel: Single): THandFrames;
+    // 肌色の RGB 値から、爪とシワを含む描画用の配色を返す。
     function Palette(SkinColor: Cardinal): THandPalette;
   end;
 

@@ -1,5 +1,7 @@
 ﻿unit SYNC_KeyMouse_FilterPlugin;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // メディアオブジェクトの登録。映像と音声は別スレッドで処理される。
 // ホスト所有ポインターはコールバック内だけで参照する。
 
@@ -9,7 +11,9 @@ uses AviUtl2FilterTypes;
 
 const KEYMOUSE_REQUIRED_VERSION = 2011600;
 
+// ホストの ABI バージョンからカメラ状態取得 API の利用可否を決める。
 procedure SetHostVersion(Version: Cardinal);
+// ホストへ DLL 所有の登録テーブルを返す。
 function GetKeyMouseFilterTable: PFILTER_PLUGIN_TABLE;
 
 implementation
@@ -67,8 +71,8 @@ begin
   FVideoLock.Acquire;
   try
     ReadSettings(S);
-    FVideoPlayback.Prepare(S.Mode,S.Keyboard,S.Manual);
-    Frame := EvaluateFrame(FVideoPlayback,Video^.Object_^.Time*S.Speed);
+    FVideoPlayback.Prepare(S.Mode,S.Keyboard,S.Manual,S.Speeds);
+    Frame := EvaluateFrame(FVideoPlayback,Video^.Object_^.Time);
     FRenderer.Draw(Video,S,Frame,CameraAPI);
   finally
     FVideoLock.Release;
@@ -81,7 +85,7 @@ var
   Mode: TOperationMode;
   Kind: TKeyboardKind;
   Text: string;
-  Speed: Double;
+  Speeds: TOperationSpeeds;
 begin
   Result := 0;
   if (Input^.Scene = nil) or not Assigned(Input^.SetSampleData) then Exit;
@@ -93,9 +97,9 @@ begin
   if Count = 0 then Exit(1);
   FAudioLock.Acquire;
   try
-    ReadPlayback(Mode,Kind,Text,Speed);
-    FAudioPlayback.Prepare(Mode,Kind,Text);
-    Synthesize(FAudioPlayback,Input^.Object_^.SampleIndex,Count,Rate,Speed,SoundVolume,FSamples);
+    ReadPlayback(Mode,Kind,Text,Speeds);
+    FAudioPlayback.Prepare(Mode,Kind,Text,Speeds);
+    Synthesize(FAudioPlayback,Input^.Object_^.SampleIndex,Count,Rate,SoundVolume,FSamples);
     for Channel := 0 to Channels-1 do Input^.SetSampleData(@FSamples[0],Channel);
     Result := 1;
   finally

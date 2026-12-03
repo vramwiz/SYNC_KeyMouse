@@ -1,11 +1,14 @@
 ﻿unit KeyMouse_Legends;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // キーの印字を小さな面の集合として生成する。素材ファイルやフォントを参照しない。
 
 interface
 
 uses KeyMouse_Mesh;
 
+// 文字列を W×H の範囲に収め、指定したキー天面の座標へポリゴンを追加する。
 procedure AddLegend(var Mesh: TMeshBuilder; const Text: string; X,Y,Z,W,H: Single);
 
 implementation

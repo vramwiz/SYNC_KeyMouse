@@ -1,5 +1,7 @@
 ﻿program KeyMouse_WristTests;
 
+// Copyright (c) 2026 VRAMの魔術師
+// SPDX-License-Identifier: GPL-3.0-only
 // 主配列の手首位置、キーに到達する順序、遠いキーのための移動を検査する。
 
 {$APPTYPE CONSOLE}
@@ -67,11 +69,11 @@ begin
   Mouse := False;
   Playback := TPlayback.Create;
   try
-    Playback.Prepare(omAuto,Kind,'');
+    Playback.Prepare(omAuto,Kind,'',DefaultSpeeds);
     Cursor := 0;
     while (Cursor < 3) and Playback.AtTime(Cursor,Action,Start) do
     begin
-      Frame := EvaluateFrame(Playback,Start+Action.Strike*Action.Duration);
+      Frame := EvaluateFrame(Playback,Start+Action.Strike);
       FunctionKey := FunctionKey or ((Frame.KeyCode >= KeyF1) and (Frame.KeyCode <= KeyF1+11));
       EnterKey := EnterKey or (Frame.KeyCode = KeyEnter);
       ArrowKey := ArrowKey or ((Frame.KeyCode >= KeyUp) and (Frame.KeyCode <= KeyRight));
@@ -79,6 +81,62 @@ begin
       Cursor := Start+Action.Duration+1E-8;
     end;
     Check(FunctionKey and EnterKey and ArrowKey and Mouse,'Default auto opening actions');
+  finally
+    Playback.Free;
+  end;
+end;
+
+procedure TestSpeeds;
+var
+  Playback: TPlayback;
+  Speeds: TOperationSpeeds;
+  Key, Mouse, ChangedKey, ChangedMouse: TAction;
+  Frame, ChangedFrame: TOperationFrame;
+  Start, Local: Double;
+
+  procedure ReadActions(out First, Second: TAction);
+  begin
+    Playback.Prepare(omManual,kkDesktop,'[Enter][Mouse]',Speeds);
+    Check(Playback.AtTime(0,First,Start) and (First.Code = KeyEnter),'Missing Enter action');
+    Check(Playback.AtTime(First.Duration+1E-8,Second,Start) and
+      (Second.Code = KeyMouseAction),'Missing Mouse action');
+  end;
+
+begin
+  Playback := TPlayback.Create;
+  try
+    Speeds := DefaultSpeeds;
+    ReadActions(Key,Mouse);
+    Local := Mouse.AtMouse*0.5;
+    Frame := EvaluateFrame(Playback,Key.Duration+Local);
+    Check(SameValue(Mouse.AtMouse,0.3145,1E-6),'Default transfer is not twice as fast');
+    Check(SameValue(Mouse.Strike-Mouse.AtMouse,0.235875,1E-6),
+      'Default mouse operation is not twice as fast');
+    Check(SameValue(Mouse.Duration-Mouse.LeaveMouse,0.23125,1E-6),'Default return is not twice as fast');
+    Speeds.Move := 1;
+    ReadActions(ChangedKey,ChangedMouse);
+    ChangedFrame := EvaluateFrame(Playback,ChangedKey.Duration+2*Local);
+    Check(SameValue(ChangedFrame.Reach,Frame.Reach,1E-6),'Transfer phase differs with speed');
+    Check(SameValue(ChangedKey.Duration,Key.Duration,1E-6) and
+      SameValue(ChangedMouse.Strike-ChangedMouse.AtMouse,Mouse.Strike-Mouse.AtMouse,1E-6),
+      'Transfer speed affected typing or mouse operations');
+    Speeds := DefaultSpeeds;
+    Speeds.Mouse := 2*DefaultSpeeds.Mouse;
+    ReadActions(ChangedKey,ChangedMouse);
+    Check(SameValue(ChangedKey.Duration,Key.Duration,1E-6) and
+      SameValue(ChangedMouse.AtMouse,Mouse.AtMouse,1E-6) and
+      SameValue(ChangedMouse.Duration-ChangedMouse.LeaveMouse,Mouse.Duration-Mouse.LeaveMouse,1E-6) and
+      SameValue(2*(ChangedMouse.Strike-ChangedMouse.AtMouse),Mouse.Strike-Mouse.AtMouse,1E-6),
+      'Mouse operation speed influenced the wrong phases');
+    ChangedFrame := EvaluateFrame(Playback,ChangedKey.Duration+ChangedMouse.Strike);
+    Check(SameValue(ChangedFrame.MousePress,1,1E-6) and (ChangedFrame.Reach > 0.99),
+      'Click timing and geometry differed');
+    Speeds := DefaultSpeeds;
+    Speeds.Key := 2;
+    ReadActions(ChangedKey,ChangedMouse);
+    Check(SameValue(2*ChangedKey.Duration,Key.Duration,1E-6) and
+      SameValue(ChangedMouse.Duration,Mouse.Duration,1E-6) and
+      SameValue(ChangedMouse.Strike,Mouse.Strike,1E-6),'Typing rate influenced the mouse');
   finally
     Playback.Free;
   end;
@@ -151,6 +209,7 @@ var
   Kind: TKeyboardKind;
 begin
   for Kind := Low(TKeyboardKind) to High(TKeyboardKind) do Layouts[Kind] := BuildKeys(Kind);
+  TestSpeeds;
   Hands.Prepare(Layouts[kkDesktop],Layouts[kkLaptop]);
   for Kind := Low(TKeyboardKind) to High(TKeyboardKind) do
   begin
