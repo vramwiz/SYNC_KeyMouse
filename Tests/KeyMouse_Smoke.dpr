@@ -373,6 +373,14 @@ begin
   Other := Sound(0,Rate*3);
   Check(CompareMem(@Other[0],@Baseline[0],Length(Baseline)*SizeOf(Single)),'Audio seek differs');
 
+  TextItem^.Value := 'A';
+  Other := Sound(0,Rate);
+  Offset := Round(0.09048*Rate);
+  Check(Peak(Copy(Other,0,Offset)) = 0,'Audio before letter strike');
+  Check(Peak(Copy(Other,Offset,Rate div 100)) > 0.05,'Letter onset');
+  Part := Sound(Offset+137,1799);
+  Check(CompareMem(@Part[0],@Other[Offset+137],Length(Part)*SizeOf(Single)),'Letter audio seek differs');
+
   KeyboardItem^.Value := 1;
   TextItem^.Value := '[3]';
   A := Draw(0.101);
